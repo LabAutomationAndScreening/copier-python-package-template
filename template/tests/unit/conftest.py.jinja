@@ -2,7 +2,7 @@
 
 import pytest{% endraw %}{% if configure_vcrpy %}
 
-{% endif %}{% if configure_vcrpy %}{% raw %}from .vcrpy_fixtures import fail_on_unplayed_cassette_interactions  # noqa: F401 # this is an autouse fixture
+{% endif %}{% if configure_vcrpy %}{% raw %}from .vcrpy_fixtures import pytest_fixture_setup  # noqa: F401 # this is a hook pytest only finds in conftest scope
 from .vcrpy_fixtures import pytest_recording_configure  # noqa: F401 # this is configuration we need in conftest scope
 from .vcrpy_fixtures import pytest_runtest_call  # noqa: F401 # this is a hook pytest only finds in conftest scope
 from .vcrpy_fixtures import vcr_config  # noqa: F401 # this is an autouse fixture{% endraw %}{% endif %}{% raw %}
