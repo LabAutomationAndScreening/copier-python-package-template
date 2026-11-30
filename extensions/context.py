@@ -69,7 +69,7 @@ class ContextUpdater(ContextHook):
         context["mutmut_version"] = ">=3.8.0"
         context["pyright_version"] = ">=1.1.414"
         context["pyrefly_version"] = "==1.4.0"
-        context["vacuum_openapi_version"] = "0.30.0"
+        context["vacuum_openapi_version"] = "0.42.3"
 
         context["default_node_version"] = "24.22.1"
         context["nuxt_ui_version"] = "^4.10.0"
