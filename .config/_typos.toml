@@ -6,6 +6,7 @@
 # but if the change should be shared with other projects, please backport it to the template repo.
 # =====================================================================================================
 [default]
+locale = "en-us"
 extend-ignore-re = [
 # Line ignore with trailing: # spellchecker:disable-line
 "(?Rm)^.*(#|//)\\s*spellchecker:disable-line$"

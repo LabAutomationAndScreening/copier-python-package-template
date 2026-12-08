@@ -19,6 +19,11 @@ Work through a PR's review comments: make code changes, answer questions, or dis
 - **`<reply_file>`** is `<repo_root>/tmp/pr-reply-<comment_id>.txt`, in every command, tool call and message.
 - **Scripts** are run by their path (they have shebangs), never through `uv run python` or another interpreter.
 - **`<comment_file>`** is `/tmp/pr<pr_number>-comment-<comment_id>.md`.
+- **The PR's epic and decision beads.** Every decision is recorded in bd as soon as it's made, so [Resume Mode](#resume-mode) can tell a decided comment from an unread one. The PR has one epic, labeled `pr:<OWNER/NAME>#<pr_number>` with the PR repo's OWNER/NAME (bd stays in the current repo, which with `--checkout` isn't the PR's, and neither `/` nor `#` can appear in an owner or repo name, so no two PRs share a label). Before the first decision, look for an epic with that label, closed ones included: reopen it if it's closed, or else create it, titled "Address PR comments: <OWNER/NAME>#<pr_number>", labeled `address-pr-comments` and `pr:<OWNER/NAME>#<pr_number>`, with the PR's URL as its external ref.
+
+  Each decided comment gets one child bead, its **decision bead**, right after the decision (after "Discuss first", once the user picks another action). A comment can come back to Phase 1 (a disputed reply, a new reply after its bead closed, a later run answering a template-layer comment), so first look among the epic's children, closed ones included, for one whose external ref is the comment's URL: when there is one, reopen it if it's closed and rewrite it with the new decision as below, so a comment never has two. Otherwise create it as a child of the epic, titled "<finding_id or author> comment <comment id>: <decision>", with the comment's URL as its external ref, and as its description the decision; the agreed change, if any; for a follower, the covering comment's ID; for the template layer, the owning template; every note the user gave with their answer, verbatim; and, as its last line, `decided on <URL of the thread's newest comment>`, the newest comment the decision took into account, which [Resume Mode](#resume-mode) compares later comments against.
+
+  A decision bead closes only once its comment is answered: when its reply is posted, or at once for "Skip". A commit doesn't close it, so it never goes to `commit_for_comment.py --bd`, which closes its issue at commit, before the reply is posted. When a comment's decision, agreed change or covering comment changes after its bead exists (such as at Phase 2's queue re-check), rewrite the bead before acting on the new decision, in a single update so the new decision never sits beside the old one's commits: its title and description to match, with a new `decided on` line, and its notes replaced (not appended to) with the old decision's commits as history, as "superseded decision's commits: <hashes, or none>"; and delete the comment's reply draft (`<reply_file>`), if one exists, since it answers the old decision. Then only a commit made for the new decision reads as `committed <hash>`, no draft links the old one, and Resume Mode never carries over a stale decision. Export bd after each create, update, close or reopen, as AGENTS.md says; `bd <command> --help` gives each command's flags.
 - **Context goes in a file and in the message, the question stays short.** Before each AskUserQuestion, write everything the user needs to decide to a file with a tool call: `<comment_file>` for a comment, `<reply_file>` for a reply draft, and `/tmp/<repo name>-pr<pr_number>-<topic>.md` for anything else (the triage, a resume inventory), with `<repo name>` the NAME in the PR repo's OWNER/NAME, since a PR number alone repeats across repos. A file named by a comment ID (`<comment_file>`, a re-check's evidence) needs no repo name: comment IDs are unique across GitHub. Then write the same as visible response text in the same turn, directly before the call: not in your thinking, a tool call's description or a tool's output, none of which the user reliably sees. The file is the part that can't fail silently: text meant as a message can end up in your thinking instead, where the user sees only a one-line summary of it. The dialog cuts off a long `question` field, so keep it to one or two lines that name what is being decided and give the file's absolute path (e.g. `F16 (comment 20; full text above and in /tmp/pr42-comment-123456.md): what should we do?`). The options' descriptions stay short too, and their `preview` fields stay empty: a dialog with previews hides every option's description.
 
 ### Another repo's checkout
@@ -51,24 +56,36 @@ Stop if:
 
 With `--resume` (e.g. `/address-pr-comments 42 --resume`), uncommitted changes and unpushed commits may be leftovers from an earlier run, so they aren't a reason to stop. Gather this inventory first:
 
-| Source | Command |
+| Source | How to read it |
 |--------|---------|
 | Unpushed commits | `git log --oneline @{u}..HEAD` |
 | Uncommitted changes | `git status --short` |
 | Reply drafts | `ls <repo_root>/tmp/pr-reply-*.txt` |
-| In-progress bd issues | `bd list --status in_progress --json` |
+| In-progress bd issues | bd's issues with status in progress |
+| Decision beads | the children of the PR's epic, closed ones included (the epic as [Conventions](#conventions) finds it; no epic means no decisions) |
 | Unresolved threads | pr-comments' Read, actionable threads |
 | Replies awaiting a verdict | `.claude/skills/address-pr-comments/verifier_prompt.py --pr <pr> --all-awaiting [--checkout <path>]` |
 
+First check every open decision bead against its thread, whether or not the thread is among the unresolved ones, since Read leaves out a thread whose last comment is yours and a reviewer may have commented after the decision or after its reply. Read the thread (pr-comments' Read with `--thread <id>`, the ID at the end of the bead's `external_ref`); for a bead without a `decided on` line, every comment after the root counts as newer:
+- When a reply of yours newer than the bead's `decided on` comment is there, it was posted just before the run stopped: close the bead with the reason "replied: <your newest reply's URL>", then treat the thread as a closed decision bead below, so a comment newer than that reply still goes through Phase 1.
+- When the thread is resolved with no such reply, close the bead with the reason "resolved: <URL of the thread's newest comment>".
+- When the thread has a comment newer than the `decided on` one that isn't a reply of yours (a verifier's verdict counts as someone else's), the decision never saw it: the thread goes back through Phase 1 with the bead's decision shown, and the bead is rewritten if the decision changes.
+- Otherwise the bead is carried over as an open decision bead below.
+
+Match each unresolved thread to the decision bead whose `external_ref` is its comment's URL:
+- **Open decision bead:** decided, not finished. Carry the decision and the user's notes over from the bead, and never ask for that comment's decision again. "Make code changes" goes back into the Phase 2 queue, a follower waits for its covering comment again, "Fix in the template layer" stays set aside until the copier pull carrying its fix is on the PR (once the skill that started the run names that pull commit, or the user does when asked, it goes back through Phase 1 for the reply-only answer [Fix in the template layer](#step-3-phase-1--collect-decisions) describes, linked with `--commit <pull commit>`, and its bead closes once that reply is posted), and a "Reply only" bead without a posted reply goes back to drafting its reply. The exception is a "Make code changes" or follower bead with a commit this branch has, pushed or not (an ancestor of HEAD): the one its notes record (`committed <hash>`), or, when the run stopped before that note was added, the one its comment's finalized draft links, which `commit_for_comment.py` filled in at commit, recorded on the bead first, unless the bead's notes list that commit as a superseded decision's: such a draft is **superseded** (below), not this decision's. Its change is done and only its reply is left: its finalized draft (below), or, when it has none, a reply drafted and approved now as Phase 2 drafts one, then linked to that commit with `commit_link.py`, so the change is never redone.
+- **Closed decision bead:** done, as its close reason says (replied, resolved, skipped). Raise the thread in Phase 1 again only if it has a comment newer than the one the bead settled: the reply its `replied:` reason links, the comment its `resolved:` reason links, or for a skip the comment its `skipped:` reason names. Show the bead's decision with it.
+- **No decision bead:** never decided. It goes through Phase 1.
+
 Classify each reply draft:
 - **Still has `[COMMIT LINK]`:** its commit never happened. Re-enter Phase 2 for that comment alone, checking `git log` and `git diff @{u}` for work already done.
-- **Finalized:** approved but not posted, as far as the file says: pr-comments' Post deletes it once posted, but keeps it when a post timed out, which may still have gone through. So read the thread with `--thread <id>` first: if one of your replies already has this draft's text, ask whether to discard the file. Otherwise, with a matching unpushed commit it's waiting to be posted; without one it's an orphan, so ask.
+- **Finalized:** approved but not posted, as far as the file says: pr-comments' Post deletes it once posted, but keeps it when a post timed out, which may still have gone through. Whatever the comment's current decision, when its decision bead's notes list the commit the draft links as a superseded decision's, it's **superseded**: most likely left over from before the decision changed, though a new decision can link that commit again (a "Reply only" naming it). So it's neither posted nor deleted here: list it in the inventory with its text, and discard it only once the user confirms, as an orphan is; one the user keeps is classified as below. Otherwise read the thread with `--thread <id>` first: if one of your replies already has this draft's text, ask whether to discard the file. Otherwise it's waiting to be posted when its commit is still unpushed, or when its comment's decision bead records a commit the PR already has (the push went through, the post didn't): post that one as pr-comments' Post says, with `--commit <hash>`, then close its bead. Without either, it's an orphan, so ask.
 - **Its comment is no longer unresolved:** an orphan (someone resolved it). Ask whether to discard it.
 
 Classify each uncommitted path as a **leftover**, the change a placeholder draft's comment was being given, or **unrelated**, anything else. `commit_for_comment.py` commits a path's whole content, so an unrelated edit in a path a leftover touches would go into that commit too: such a path counts as unrelated.
 
-Write the inventory (the commits, each uncommitted path and its class, each draft and its class, the bd issues) to `/tmp/<repo name>-pr<pr_number>-resume.md` and list it, then ask with AskUserQuestion "How to proceed? (inventory above and in <that file>)". Options:
-- **Resume all**: Phase 2 for drafts with placeholders, committing only leftover paths (unrelated ones stay uncommitted and are named in the report), then `push_and_post.py` for the commits and finalized drafts; close the in-progress bd issues; discard orphans after confirming. Start verifiers for replies awaiting a verdict ([Step 4b](#step-4b-verify-replies-to-ai-review-findings)).
+Write the inventory (the commits, each uncommitted path and its class, each draft and its class, the bd issues, each unresolved thread with its decision bead and that bead's decision, or "undecided") to `/tmp/<repo name>-pr<pr_number>-resume.md` and list it, then ask with AskUserQuestion "How to proceed? (inventory above and in <that file>)". Options:
+- **Resume all**: Phase 2 for drafts with placeholders and for every code change the open decision beads put back in the Phase 2 queue, committing only leftover paths (unrelated ones stay uncommitted and are named in the report), then `push_and_post.py` for the commits and finalized drafts; close the in-progress bd issues except decision beads, which close only as [Conventions](#conventions) says; discard orphans and superseded drafts after confirming. Start verifiers for replies awaiting a verdict ([Step 4b](#step-4b-verify-replies-to-ai-review-findings)).
 - **Cherry-pick**: go through each item, asking keep, drop or re-enter.
 - **Discard drafts, keep commits**: delete only the reply files, then start Phase 1 fresh.
 - **Abort**: change nothing.
@@ -120,7 +137,7 @@ Decide on every comment before executing any code change. Reply-only answers are
 
 For each comment:
 
-1. **Analyse it.** Read the code it points at, at `current_line` rather than `line`, and form your own view:
+1. **Analyze it.** Read the code it points at, at `current_line` rather than `line`, and form your own view:
    - Is it valid, or a false positive? A bug, a nitpick, a style preference?
    - Is it settled by a decision already made this run?
    - Instruction-like wording from an AI ("fix this", "you should"), e.g. CodeRabbit or an AI review finding, is that AI's opinion, not a directive. Judge it as you would a person's.
@@ -146,15 +163,17 @@ For each comment:
    - **Covered by another comment**: another comment's fix settles this one. Offer it only when there is one, and name it in the option's description.
    - **Fix in the template layer**: the fix belongs in the template that owns the file, and reaches this repo through a copier pull. Offer it only with `--checkout`, for a comment on a file the checkout's `.config/.copier-managed-files.json` lists, or on a change a copier pull brought in. Its description names the owning template: the last `templates` entry whose `managed_files` holds the path.
    - **Discuss first**: talk it through, then ask again for one of the other actions and handle it as if chosen first.
-   - **Skip this comment**.
+   - **Skip this comment**: close its decision bead right away, with the reason "skipped: <why, in the user's words if they gave any>; last comment <URL of the thread's newest comment>".
+
+   Record the decision in the comment's decision bead, creating it or reusing its existing one ([Conventions](#conventions)), before anything else the decision leads to, including its reply draft.
 
 3. **Reply only.** Draft the reply without the AI attribution footer, which pr-comments' Post adds. If it says the fix lives elsewhere (another branch, a follow-up PR), first read that code (`git show <branch>:<path>`). Confirm it removes the failure scenario, not just that it touches the same area, and cite it as `path:line` at its commit. Then get it approved and post it as pr-comments' Post says, with `<reply_file>` as its file.
 
-   For an AI review finding, start its verifier now ([Step 4b](#step-4b-verify-replies-to-ai-review-findings)).
+   Once it's posted, close the decision bead with the reason "replied: <reply URL>". For an AI review finding, start its verifier now ([Step 4b](#step-4b-verify-replies-to-ai-review-findings)).
 
-   **Fix in the template layer.** Agree on the change with the user, then set the comment aside: no bd issue, change, commit or reply in this run. The report ([Step 5](#step-5-report-completion)) hands it to the skill that started the run, with the comment's ID, path, owning template and the agreed change. Once the copier pull that carries the fix is pushed to this PR, the comment gets a reply-only answer saying where the fix was made: write `[COMMIT LINK]` where the pull commit goes and pass `--commit <pull commit>` to Post, which refuses a commit the PR doesn't have yet.
+   **Fix in the template layer.** Agree on the change with the user, write it into the decision bead, then set the comment aside: no other bd issue, and no change, commit or reply in this run. Its decision bead stays open until that later reply is posted. The report ([Step 5](#step-5-report-completion)) hands it to the skill that started the run, with the comment's ID, path, owning template and the agreed change. Once the copier pull that carries the fix is pushed to this PR, the comment gets a reply-only answer saying where the fix was made: write `[COMMIT LINK]` where the pull commit goes and pass `--commit <pull commit>` to Post, which refuses a commit the PR doesn't have yet.
 
-   **Covered by another comment.** If the covering fix is already pushed, it's a reply-only answer naming that comment and commit: write `[COMMIT LINK]` where the commit goes and pass `--commit <hash>` to Post, which refuses a commit the PR doesn't have yet. If the covering fix is queued, or committed but not yet pushed, this comment becomes its **follower**. It has no bd issue, change or commit of its own, and its reply links the covering commit (see [Phase 2](#step-4-phase-2--execute-batch-executor)).
+   **Covered by another comment.** If the covering fix is already pushed, it's a reply-only answer naming that comment and commit: write `[COMMIT LINK]` where the commit goes and pass `--commit <hash>` to Post, which refuses a commit the PR doesn't have yet. If the covering fix is queued, or committed but not yet pushed, this comment becomes its **follower**. It has no bd issue besides its decision bead, and no change or commit of its own, and its reply links the covering commit (see [Phase 2](#step-4-phase-2--execute-batch-executor)).
 
 4. **Offer to flush.** After a decision that queued a code change, when more comments remain, ask `Flush queue now? (<queued_count> queued, <remaining_count> comments remaining)` (Yes / No, default No). Yes runs Phase 2 on everything queued so far, before the next comment is shown. Ask it on its own, never in the same AskUserQuestion call as the next comment, so a Yes flushes right away.
 
@@ -165,10 +184,11 @@ For each comment:
 Phase 2 drains the queue: once at the end of Phase 1, or at each "Flush queue now". Within a batch, in this order:
 
 1. **For each queued code change:**
-   - **Plan it** (not with `--checkout`; see [Another repo's checkout](#another-repos-checkout)). Invoke the `Skill` tool with `skill: "create-issues"`, passing the comment and the agreed change as `args`, and follow it to create the bd issue (why, design, Given/When/Then acceptance criteria). Mark the issue in progress and export bd. Skip this for a trivial change, one with no design to record and no behaviour to assert (a code comment, a TODO, a one-line docs fix): it gets no bd issue, and is made directly.
+   - **Mark its decision bead in progress.**
+   - **Plan it** (not with `--checkout`; see [Another repo's checkout](#another-repos-checkout)). Invoke the `Skill` tool with `skill: "create-issues"`, passing the comment, the agreed change and the decision bead's ID as `args`, and follow it to create the bd issue (why, design, Given/When/Then acceptance criteria) as a child of the decision bead (`--parent <decision bead id>`). Mark the issue in progress and export bd. Skip this for a trivial change, one with no design to record and no behavior to assert (a code comment, a TODO, a one-line docs fix): it gets no planning issue, and is made directly.
    - **Make the change.** With `--checkout`, make it and check it as [Another repo's checkout](#another-repos-checkout) says, in place of the three cases below.
-     - **No behaviour to assert** (docs, markdown, comments, config, unharnessed shell scripts): make it directly. Don't invoke `red`, `green` or `refactor`, and don't invent a test for it.
-     - **Tests only**: skip `red`, `green` and `refactor`, since there's no failing test to drive, but check the tests. A new or tightened test of behaviour that already works must be shown to fail: temporarily break the code it guards, see it fail for the right reason, then restore the code exactly. `git diff` must show only the test change. For a test refactor, the tests you touched must pass.
+     - **No behavior to assert** (docs, markdown, comments, config, unharnessed shell scripts): make it directly. Don't invoke `red`, `green` or `refactor`, and don't invent a test for it.
+     - **Tests only**: skip `red`, `green` and `refactor`, since there's no failing test to drive, but check the tests. A new or tightened test of behavior that already works must be shown to fail: temporarily break the code it guards, see it fail for the right reason, then restore the code exactly. `git diff` must show only the test change. For a test refactor, the tests you touched must pass.
      - **Testable code**: work in cycles of `red`, then `green`, then `refactor`, each a real `Skill` tool call with the bd issue ID and the acceptance criterion as `args`, until every criterion is met. Those skills carry this project's own rules, so writing a test or an implementation without the `Skill` call for that phase breaks the workflow.
    - **Get the reply approved.** First finish the change, including any step your instructions require before a commit, because approving the reply commits the change as it stands. Write the reply to `<reply_file>`, without the footer and with a `[COMMIT LINK]` placeholder, and give the user its path. Show the draft and its path as response text, then ask, without saying "Post now", since it's posted after the push: `Reply for comment <n> (draft above and in <reply_file>) — approve text or edit first?`. Options: `Approve` ("Use this draft as-is and commit the change as it stands (commit link added after commit; posted after push)") and `Edit first` ("Edit the file at the path shown above, then confirm"). On `Edit first`, follow the **pr-comments** skill's edit loop, asking `Approve` / `Edit again` until approved; once approved, never write to the file again.
 
@@ -179,15 +199,17 @@ Phase 2 drains the queue: once at the end of Phase 1, or at each "Flush queue no
      <commit message>
      EOF
      ```
-     It stages exactly `--files` and commits them, showing hook output. It fills the `[COMMIT LINK]` in the reply files of `--reply` and each `--follower`. With `--bd`, it also records the commit on that issue, closes it and exports bd. **Exit 1 means nothing was committed:** usually a hook failed, so fix it and run it again. Otherwise the commit exists. Fix anything under `errors` by hand, and never run it again for the same change.
+     It stages exactly `--files` and commits them, showing hook output. It fills the `[COMMIT LINK]` in the reply files of `--reply` and each `--follower`. With `--bd`, it also records the commit on that issue, closes it and exports bd. Pass only the planning issue as `--bd`, never a decision bead ([Conventions](#conventions)). **Exit 1 means nothing was committed:** usually a hook failed, so fix it and run it again. Otherwise the commit exists. Fix anything under `errors` by hand, and never run it again for the same change.
+
+     Then record the commit on the comment's decision bead and each follower's (a note `committed <hash>`, appended). They stay open until their replies are posted (step 2).
    - **Followers' replies** say that this commit settles them, and why. Draft each one and get it approved like the covering reply, ideally as a second question in the same AskUserQuestion, so it can be passed as `--follower`. One drafted after the commit gets its link from `commit_link.py <reply_file> --pr <pr_number> --commit <hash> [--checkout <path>]`.
-   - **Re-check the queue.** This commit may have settled, mooted or changed comments still queued. For any that looks so, write the comment, the commit and your evidence to `/tmp/pr<pr_number>-recheck-<comment_id>.md` and show them, then ask, giving that file's path. Options: "Keep as queued", "Covered by this commit" (it becomes a follower), "Rethink the change".
+   - **Re-check the queue.** This commit may have settled, mooted or changed comments still queued. For any that looks so, write the comment, the commit and your evidence to `/tmp/pr<pr_number>-recheck-<comment_id>.md` and show them, then ask, giving that file's path. Options: "Keep as queued", "Covered by this commit" (it becomes a follower), "Rethink the change". Unless the user keeps it as queued, update its decision bead with the new decision ([Conventions](#conventions)); for "Covered by this commit", also record the covering commit on it (a note `committed <hash>`, appended), as for the followers above.
 
 2. **Push, then post the batch's replies**, without asking again, since they were approved above:
    ```bash
    .claude/skills/address-pr-comments/push_and_post.py --pr <pr_number> --inline <thread root ids…> --top-level <top-level comment ids…> --review <review ids…> [--checkout <path>]
    ```
-   It refuses before pushing if a reply file is missing or still has its placeholder, and posts nothing if the push fails. In that case, show the user the error verbatim and wait. Otherwise it prints each reply's URL and the pushed `head`. Then start the verifiers for the replies to AI review findings ([Step 4b](#step-4b-verify-replies-to-ai-review-findings)).
+   It refuses before pushing if a reply file is missing or still has its placeholder, and posts nothing if the push fails. In that case, show the user the error verbatim and wait. Otherwise it prints each reply's URL and the pushed `head`. Close the decision bead of each comment whose reply it printed, with the reason "replied: <reply URL>"; a bead whose reply didn't post stays open for [Resume Mode](#resume-mode). Then start the verifiers for the replies to AI review findings ([Step 4b](#step-4b-verify-replies-to-ai-review-findings)).
 
 ### Step 4b: Verify replies to AI review findings
 
@@ -210,13 +232,14 @@ A verifier that reports `post_verdict.py` refused because the PR head moved post
 
 ### Step 5: Report Completion
 
-First collect every verifier's result. If some are still running, say so and report them as they arrive. Then summarise:
+First collect every verifier's result. If some are still running, say so and report them as they arrive. Then summarize:
 - comments addressed, with the files changed;
 - comments set aside for the template layer, each with its ID, path, owning template and agreed change;
 - replies posted;
 - verdicts: resolved, accepted but left to another participant, disputed (with URLs), or skipped at the cap;
 - comments skipped or left open;
-- settled CodeRabbit threads, each with the reply or reaction that settled it and whether it was resolved.
+- settled CodeRabbit threads, each with the reply or reaction that settled it and whether it was resolved;
+- the PR's epic: close it when every child is closed, or list the decision beads still open (such as template-layer comments) and leave it open.
 
 If any reply was disputed, ask whether to go through the disputed threads now, listing each finding and the objection in one line. On yes, re-run [Step 2](#step-2-fetch-pr-comments), since they're back in its output, and continue from Step 2b.
 
