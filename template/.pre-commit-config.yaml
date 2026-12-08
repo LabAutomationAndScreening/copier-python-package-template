@@ -7,7 +7,11 @@
 # =====================================================================================================
 minimum_pre_commit_version: 4.5.1
 # run `pre-commit autoupdate --freeze` to update all hooks
-default_install_hook_types: [pre-commit, post-checkout, post-merge, post-rewrite]
+default_install_hook_types: [pre-commit, pre-push, post-checkout, post-merge, post-rewrite]
+# a hook runs only at commit unless it names its stages: without this it would run at every installed stage, so each
+# push would lint again every file it changes. A hook whose own manifest names stages isn't covered by this, so
+# typos, trailing-whitespace, end-of-file-fixer and check-added-large-files say stages: [pre-commit] themselves.
+default_stages: [pre-commit]
 repos:
   # package management
   - repo: local
@@ -43,10 +47,11 @@ repos:
 
   # Reformatting (should generally come before any file format or other checks, because reformatting can change things)
   - repo: https://github.com/crate-ci/typos
-    rev: 12ffd4a04b4893ab75db66a59aaad2d996c3e982  # frozen: v1
+    rev: 8b391c196c2711a727fc315f8746b2257df46920  # frozen: v1.53.0
     hooks:
       - id: typos
-        args: [--write-changes, --force-exclude, --config, .config/_typos.toml]
+        stages: [pre-commit]
+        args: [--force-exclude, --config, .config/_typos.toml]
         exclude: |
           (?x)^(
               .*\.min.js|
@@ -57,6 +62,7 @@ repos:
     rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # frozen: v6.0.0
     hooks:
       - id: trailing-whitespace
+        stages: [pre-commit]
         exclude: |
           (?x)^(
               .*/vendor_files/.*|
@@ -64,6 +70,7 @@ repos:
               (?:.*/)?generated/.*|
           )$
       - id: end-of-file-fixer
+        stages: [pre-commit]
         # the XML formatter hook doesn't leave a blank line at the end, so excluding XML files from this hook to avoid conflicts
         exclude: | # the extra trailing newline in the pull request template makes it easier to click there in the github console. The CLI that programmatically generates devcontainer-lock.json always ends the file incompatible with this hook.
           (?x)^(
@@ -130,6 +137,7 @@ repos:
     rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c  # frozen: v6.0.0
     hooks:
       - id: check-added-large-files
+        stages: [pre-commit]
         args: ["--maxkb=123"]
         exclude: (uv.lock)|(pnpm-lock.yaml)
       - id: check-json
@@ -159,13 +167,13 @@ repos:
       - id: check-case-conflict
 
   - repo: https://github.com/python-jsonschema/check-jsonschema
-    rev: c4654a7e007c9619a5eb63c39a456572a0fa1851  # frozen: 0.38.0
+    rev: 5cd68003238a7d47422b94d96a5fa492667cc92c  # frozen: 0.40.0
     hooks:
       - id: check-github-workflows
-      - id: check-jsonschema
-        name: check taskfiles
+      - id: check-taskfile
         # Task itself silently ignores unknown keys, so a typo'd key is only caught by the schema.
-        args: [--schemafile, 'https://taskfile.dev/schema.json']
+        # The schema is vendored inside check-jsonschema, so the hook makes no network request; the
+        # override widens the hook's default (root Taskfile only) to the included taskfiles.
         files: ^(Taskfile\.yaml|(template/)?\.config/taskfiles/[^/{]+\.yaml)$
 
   - repo: https://github.com/maresb/check-json5
@@ -376,6 +384,30 @@ repos:
         # print the number of files as a sanity-check
         verbose: true
 
+  - repo: https://github.com/gruntwork-io/pre-commit
+    rev: 40f924cd642f5dc98d12bd97b07f3752223553da # frozen: v0.1.30
+    hooks:
+      - id: helmlint
+        # A copier task removes this hook and helm-unittest from a generated project that doesn't answer install_helm yes.
+        # Runs the helm on PATH, which is the pinned one install-ci-tooling.py installs; the rev pins gruntwork's hook scripts, not Helm.
+        # The hook lints the chart each changed file belongs to, so charts can live in any folder named helm/.
+        # lint mode does not fail on `required`, so no linter_values.yaml is needed; chart tests run by the helm-unittest hook can check those values
+        files: (^|/)helm/
+
+  - repo: local
+    hooks:
+      - id: helm-unittest
+        name: helm-unittest
+        # the plugin install-ci-tooling.py pins, run by the Helm it pins, on every chart under a folder named helm/; --strict fails a test file with an
+        # unknown or misspelled key, which would otherwise leave a test without its assertions that still passes. -f widens the
+        # plugin's default tests/*_test.yaml, which silently skips a suite file named without the _test suffix
+        # TODO: make this hook fail when it finds no test suites; a chart with no tests/ folder currently passes with 0 suites
+        # the read loop keeps a chart folder with spaces as one argument and needs no bash 4 builtins, so macOS's bash 3.2 runs it too
+        entry: bash -c 'charts=(); while IFS= read -r -d "" chart_file; do charts+=("${chart_file%/Chart.yaml}"); done < <(git ls-files -z -- ":(glob)**/helm/**/Chart.yaml"); if [ ${#charts[@]} -eq 0 ]; then exit 0; fi; helm unittest --strict -f "tests/*.yaml" "${charts[@]}"'
+        files: (^|/)helm/
+        pass_filenames: false
+        language: system
+
   # Updating repo config/tooling files
   - repo: local
     hooks:
@@ -410,5 +442,15 @@ repos:
         name: compute devcontainer context hash
         entry: bash -c "python3 .github/workflows/hash_git_files.py . --for-devcontainer-config-update"
         files: (.*.lock)|(.*pnpm-lock.yaml)|(.*hash_git_files.py)|(.devcontainer/.*)|(\.pre-commit-config.yaml)
+        pass_filenames: false
+        language: system
+
+      - id: pr-branch-up-to-date
+        # When pushing to an open pull request's branch anyway, bring it up to date with its base first. See the
+        # script's docstring.
+        name: refuse pushing an open pull request's branch while it is behind its base
+        entry: python3 .config/hooks/check_pr_branch_up_to_date.py
+        stages: [pre-push]
+        always_run: true
         pass_filenames: false
         language: system
