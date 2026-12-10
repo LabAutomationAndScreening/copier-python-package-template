@@ -156,6 +156,7 @@
         "sh.bat",
         "src/copier_tasks/__init__.py",
         "src/copier_tasks/copier_provenance.py",
+        "src/copier_tasks/remove_matching_lines.py",
         "src/copier_tasks/remove_precommit_hooks.py",
         "template/.claude/.beads/.gitignore",
         "template/.claude/.beads/config.yaml",
