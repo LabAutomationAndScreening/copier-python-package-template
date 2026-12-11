@@ -27,6 +27,7 @@ aws_org_home_region: us-west-2
 aws_production_account_id: 123456789012
 use_staging_environment: false
 aws_region_for_stack: us-east-2
+measure_python_subprocess_coverage: true
 
 # Data added based on the specifics of this template
 python_ci_versions:
