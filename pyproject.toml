@@ -16,13 +16,21 @@ dependencies = [
 
 
     # Managed by upstream template
+    "copier-template-extensions==0.3.4",
+]
+
+[dependency-groups]
+dev = [
+    # Specific to this template
+
+
+    # Managed by upstream template
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
     "pytest-randomly>=5.1.0",
     "faker>=40.63.0",
     "pyrefly==1.4.0",
     "copier==9.19.1",
-    "copier-template-extensions==0.3.4"
 ]
 
 [[tool.uv.index]]
@@ -49,7 +57,3 @@ cannot_depend_on = ["tests.**.conftest"]
 path = "tests.**.conftest"
 cannot_depend_on = ["tests.**.conftest"]
 visibility = []
-
-[tool.tach.external]
-# Tooling run from the command line or as pytest plugins, or imported only by the tests (which check-external skips)
-exclude = ["copier", "faker", "pyrefly", "pytest", "pytest_cov", "pytest_randomly"]
