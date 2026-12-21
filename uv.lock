@@ -49,8 +49,12 @@ name = "copier-python-package-template"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
-    { name = "copier" },
     { name = "copier-template-extensions" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "copier" },
     { name = "faker" },
     { name = "pyrefly" },
     { name = "pytest" },
@@ -59,9 +63,11 @@ dependencies = [
 ]
 
 [package.metadata]
-requires-dist = [
+requires-dist = [{ name = "copier-template-extensions", specifier = "==0.3.4" }]
+
+[package.metadata.requires-dev]
+dev = [
     { name = "copier", specifier = "==9.19.1" },
-    { name = "copier-template-extensions", specifier = "==0.3.4" },
     { name = "faker", specifier = ">=40.63.0" },
     { name = "pyrefly", specifier = "==1.4.0" },
     { name = "pytest", specifier = ">=9.2.0" },
