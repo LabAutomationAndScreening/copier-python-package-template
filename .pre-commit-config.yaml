@@ -1,3 +1,4 @@
+# Throwaway comment that changes the cache key, for a CI test
 # ============== WARNING ==============================================================================
 # File is managed by copier template: gh:LabAutomationAndScreening/copier-base-template.git
 # See .config/.copier-managed-files.json for details.
