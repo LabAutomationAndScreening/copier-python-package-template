@@ -16,7 +16,7 @@ jobs:
     name: Pre-commit
     uses: ./.github/workflows/pre-commit.yaml
     permissions:
-      contents: write # needed for mutex
+      contents: read # needed to check out the code
       id-token: write # needed to assume OIDC roles (e.g. for downloading from CodeArtifact)
     with:
       python-version: {% endraw %}{{ python_version }}{% raw %}
