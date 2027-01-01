@@ -1,5 +1,5 @@
 # Changes here will be overwritten by Copier
-_commit: v0.4.90-2-gda701812
+_commit: v0.4.90-3-g5a0b4124
 _src_path: gh:LabAutomationAndScreening/copier-base-template.git
 copier_answers_directory: .config
 description: Copier template for creating Python libraries and executables
